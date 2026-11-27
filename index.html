@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E0E0E">
+<meta name="description" content="Töne mit frei wählbarer Frequenz ausgeben und überlagern – mit Rauschen, Gleitton, Oszilloskop und Spektrum">
+<title>Tongenerator</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  /* Design wie die Windows-App: dunkel, nur Grautöne */
+  :root {
+    --bg: #161616; --header: #0E0E0E; --card: #1F1F1F; --feld: #272727; --plot: #141414; --border: #333333; --line: #2A2A2A;
+    --hover: #2E2E2E; --pressed: #3A3A3A; --sel: #3D3D3D;
+    --text: #EDEDED; --muted: #9E9E9E; --faint: #6B6B6B; --marker: #E6E6E6; --onmarker: #161616; --focus: #8A8A8A; --warn: #E3A857;
+    --font: "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); }
+  body { min-height: 100dvh; display: flex; flex-direction: column; font-size: 15px; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  /* Kopf */
+  header { position: sticky; top: 0; z-index: 5; flex: none; background: var(--header); border-bottom: 1px solid var(--line);
+           padding: 10px 14px 10px; padding-top: calc(10px + env(safe-area-inset-top)); }
+  .kopf1 { display: flex; align-items: center; gap: 12px; }
+  .kopf1 img { width: 34px; height: 34px; }
+  .kopf1 .titel { flex: 1; min-width: 0; }
+  .kopf1 h1 { margin: 0; font-weight: 300; font-size: 22px; line-height: 1.1; }
+  .kopf1 p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #start { flex: none; display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 20px; border: 0; border-radius: 7px;
+           background: var(--marker); color: var(--onmarker); font-weight: 600; font-size: 16px; }
+  #start:active { background: #BDBDBD; }
+  #start svg { width: 15px; height: 15px; }
+  .kopf2 { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .kopf2 label { color: var(--muted); font-size: 13px; flex: none; }
+  .kopf2 input[type=range] { flex: 1; min-width: 80px; max-width: 420px; }
+  .kopf2 .wert { flex: none; width: 42px; font-size: 13.5px; }
+  #pegel { flex: none; width: 96px; height: 22px; }
+
+  main { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px calc(18px + env(safe-area-inset-bottom)); }
+  #links, #rechts { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+  /* Bedienelemente */
+  .knopf { height: 38px; padding: 0 12px; background: var(--feld); border: 1px solid var(--border); border-radius: 6px; white-space: nowrap; }
+  .knopf:active { background: var(--pressed); }
+  .knopf.klein { height: 34px; min-width: 38px; padding: 0 8px; }
+  input.feld, select.feld { height: 38px; padding: 0 10px; background: var(--feld); border: 1px solid var(--border); border-radius: 6px; outline: none;
+                            min-width: 0; }
+  input.feld:focus, select.feld:focus { border-color: var(--focus); }
+  select.feld { padding-right: 6px; }
+  .schalter { flex: none; position: relative; width: 44px; height: 26px; border-radius: 13px; border: 0; background: #3D3D3D; padding: 0; }
+  .schalter::after { content: ""; position: absolute; top: 4px; left: 4px; width: 18px; height: 18px; border-radius: 50%; background: #8E8E8E;
+                     transition: left .12s; }
+  .schalter.an { background: var(--marker); }
+  .schalter.an::after { left: 22px; background: var(--onmarker); }
+  input[type=range] { -webkit-appearance: none; appearance: none; height: 30px; background: none; margin: 0; touch-action: pan-y; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #3A3A3A; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%;
+                                            background: var(--marker); border: 0; }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: #3A3A3A; }
+  input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: var(--marker); border: 0; }
+
+  /* Töne */
+  .leiste { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .leiste h2 { margin: 0 4px 0 0; font-size: 17px; font-weight: 600; }
+  .leiste .rest { flex: 1; }
+  .leiste .klein { color: var(--muted); font-size: 13px; }
+  #toene { display: flex; flex-direction: column; gap: 8px; }
+  #leer { color: var(--faint); text-align: center; padding: 18px 8px; font-size: 14px; }
+  .ton { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .ton.aus .name, .ton.aus .freq { color: var(--faint); }
+  .z1, .z2, .z3 { display: flex; align-items: center; gap: 8px; }
+  .ton .name { font-weight: 600; flex: none; }
+  .ton .note { color: var(--muted); font-size: 13.5px; flex: 1; white-space: nowrap; }
+  .ton select.form { width: 112px; }
+  .ton .weg { flex: none; width: 36px; height: 34px; border: 1px solid var(--border); border-radius: 6px; background: var(--feld); font-size: 20px; line-height: 1; }
+  .ton input.freq { flex: 1; width: 0; font-weight: 600; font-size: 18px; text-align: center; }
+  .ton .hz { color: var(--muted); flex: none; }
+  .ton .fregler { width: 100%; }
+  .z3 label { flex: none; width: 62px; color: var(--muted); font-size: 13.5px; }
+  .z3 input[type=range] { flex: 1; min-width: 60px; }
+  .z3 .wert { flex: none; width: 50px; font-size: 13.5px; }
+  .z3 input.phase { width: 64px; flex: none; }
+  .z3 .grad { color: var(--muted); }
+
+  /* Oszilloskop / Spektrum */
+  .anzeige { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px 10px; }
+  .anzeige .ak { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; min-height: 34px; }
+  .anzeige .ak b { font-weight: 600; }
+  .anzeige .info { flex: 1; text-align: right; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .anzeige canvas { display: block; width: 100%; height: 190px; border-radius: 3px; touch-action: none; }
+  #frieren { display: flex; align-items: center; gap: 6px; }
+  #frieren svg { width: 11px; height: 11px; }
+
+  /* Abschnitte rechts */
+  details { background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+  summary { list-style: none; padding: 12px 14px; font-weight: 600; cursor: pointer; display: flex; align-items: center; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+                   transform: rotate(45deg); margin-top: -4px; transition: transform .15s; }
+  details[open] summary::after { transform: rotate(-135deg); margin-top: 4px; }
+  summary .zusatz { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 10px; }
+  .inhalt { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .reihe { display: flex; align-items: center; gap: 8px; }
+  .reihe > label:first-child { flex: none; width: 74px; color: var(--muted); font-size: 14px; }
+  .reihe .einheit { color: var(--muted); font-size: 14px; }
+  .reihe input.feld.zahl { width: 84px; }
+  .reihe select.feld { flex: 1; }
+  .reihe input[type=range] { flex: 1; }
+  .reihe .text { color: var(--muted); font-size: 14px; }
+  .hinweis { color: var(--faint); font-size: 12.5px; line-height: 1.4; }
+  .knoepfe { display: flex; gap: 8px; flex-wrap: wrap; }
+  .knoepfe .knopf { flex: 1; }
+
+  /* Breite Bildschirme (Tablet quer, PC): zwei Spalten */
+  @media (min-width: 860px) {
+    main { flex-direction: row; align-items: flex-start; }
+    #links { flex: 1; }
+    #rechts { width: 340px; flex: none; position: sticky; top: 120px; max-height: calc(100dvh - 130px); overflow-y: auto; }
+    .anzeigen { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .ton .zeilen3 { display: grid; grid-template-columns: 1fr 1fr 0.7fr; gap: 12px; }
+  }
+  .anzeigen { display: flex; flex-direction: column; gap: 10px; }
+  .zeilen3 { display: flex; flex-direction: column; gap: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="kopf1">
+    <img src="icon-192.png" alt="">
+    <div class="titel"><h1>Tongenerator</h1><p id="status">Gestoppt</p></div>
+    <button id="start"><svg viewBox="0 0 10 10"><path d="M1.2 0 L10 5 L1.2 10 Z" fill="currentColor"/></svg><span>Start</span></button>
+  </div>
+  <div class="kopf2">
+    <label for="master">Lautstärke</label>
+    <input type="range" id="master" min="0" max="100" step="1">
+    <span class="wert" id="masterTxt">30 %</span>
+    <canvas id="pegel"></canvas>
+  </div>
+</header>
+
+<main>
+  <div id="links">
+    <div class="leiste">
+      <h2>Töne</h2>
+      <button class="knopf" id="plus">+ Ton</button>
+      <span class="rest"></span>
+      <span class="klein">± Schritt</span>
+      <select class="feld" id="schritt">
+        <option value="0.1">0,1 Hz</option><option value="1">1 Hz</option><option value="10">10 Hz</option><option value="ht">Halbton</option>
+      </select>
+    </div>
+    <div id="toene"></div>
+    <div id="leer">Noch kein Ton – „+ Ton“ drücken oder unten eine Vorlage wählen.</div>
+
+    <div class="anzeigen">
+      <div class="anzeige">
+        <div class="ak"><b>Oszilloskop</b>
+          <button class="knopf klein" id="frieren"><svg viewBox="0 0 10 10"><rect x="1" y="0.5" width="3" height="9" fill="currentColor"/><rect x="6" y="0.5" width="3" height="9" fill="currentColor"/></svg><span>Einfrieren</span></button>
+          <span class="info" id="oszInfo"></span></div>
+        <canvas id="osz"></canvas>
+      </div>
+      <div class="anzeige">
+        <div class="ak"><b>Spektrum</b><span class="info" id="spekInfo"></span></div>
+        <canvas id="spek"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div id="rechts">
+    <details id="dVorlagen" open>
+      <summary>Vorlagen</summary>
+      <div class="inhalt">
+        <select class="feld" id="vorlagen"></select>
+        <div class="knoepfe">
+          <button class="knopf" id="vSpeichern">Speichern …</button>
+          <button class="knopf" id="vLoeschen">Löschen</button>
+        </div>
+      </div>
+    </details>
+
+    <details id="dRauschen">
+      <summary>Rauschen <span class="zusatz" id="rauschZusatz"></span></summary>
+      <div class="inhalt">
+        <div class="reihe"><label for="rauschArt">Art</label>
+          <select class="feld" id="rauschArt"><option value="0">Aus</option><option value="1">Weiß</option><option value="2">Rosa</option><option value="3">Braun</option></select></div>
+        <div class="reihe"><label for="rauschPegel">Pegel</label><input type="range" id="rauschPegel" min="0" max="100"><span class="text" id="rauschTxt"></span></div>
+        <div class="hinweis">Weiß: alle Frequenzen gleich stark · Rosa: gleich laut je Oktave · Braun: noch tiefer, wie ein Wasserfall</div>
+      </div>
+    </details>
+
+    <details id="dGleit">
+      <summary>Gleitton (Sweep) <span class="zusatz" id="gleitZusatz"></span></summary>
+      <div class="inhalt">
+        <div class="reihe"><label for="gleitTon">Ton</label><select class="feld" id="gleitTon"></select></div>
+        <div class="reihe"><label for="gleitVon">Von</label><input class="feld zahl" id="gleitVon" autocomplete="off" autocapitalize="off">
+          <span class="einheit">bis</span><input class="feld zahl" id="gleitBis" autocomplete="off" autocapitalize="off"><span class="einheit">Hz</span></div>
+        <div class="reihe"><label for="gleitDauer">Dauer</label><input class="feld zahl" id="gleitDauer" inputmode="decimal"><span class="einheit">Sekunden</span></div>
+        <div class="reihe"><label for="gleitVerlauf">Verlauf</label>
+          <select class="feld" id="gleitVerlauf"><option value="1">Logarithmisch</option><option value="0">Linear</option></select></div>
+        <div class="reihe"><label for="gleitArt">Ablauf</label>
+          <select class="feld" id="gleitArt"><option value="0">Einmal</option><option value="1">Wiederholen</option><option value="2">Hin und zurück</option></select></div>
+        <button class="knopf" id="gleitStart">Gleitton starten</button>
+      </div>
+    </details>
+
+    <details id="dPuls">
+      <summary>Pulsieren <span class="zusatz" id="pulsZusatz"></span></summary>
+      <div class="inhalt">
+        <div class="reihe"><button class="schalter" id="pulsSchalter"></button><span class="text">Im Wechsel ein- und ausschalten</span></div>
+        <div class="reihe"><label for="pulsAn">An</label><input class="feld zahl" id="pulsAn" inputmode="numeric"><span class="einheit">ms</span></div>
+        <div class="reihe"><label for="pulsAus">Aus</label><input class="feld zahl" id="pulsAus" inputmode="numeric"><span class="einheit">ms</span></div>
+      </div>
+    </details>
+
+    <details id="dTimer">
+      <summary>Timer <span class="zusatz" id="timerZusatz"></span></summary>
+      <div class="inhalt">
+        <div class="reihe"><button class="schalter" id="timerSchalter"></button><span class="text">Automatisch stoppen</span></div>
+        <div class="reihe"><label for="timerMin">Nach</label><input class="feld zahl" id="timerMin" inputmode="decimal"><span class="einheit">Minuten</span></div>
+      </div>
+    </details>
+
+    <details id="dExport">
+      <summary>Als WAV-Datei speichern</summary>
+      <div class="inhalt">
+        <div class="reihe"><label for="exportSek">Länge</label><input class="feld zahl" id="exportSek" inputmode="decimal"><span class="einheit">Sekunden</span></div>
+        <button class="knopf" id="export">WAV speichern / teilen</button>
+        <div class="hinweis">16 Bit Stereo, 48 kHz, volle Lautstärke, sanft ein- und ausgeblendet.</div>
+      </div>
+    </details>
+
+    <details id="dAusgabe">
+      <summary>Ausgabe</summary>
+      <div class="inhalt">
+        <div class="reihe"><label for="kammerton">Kammerton</label><input class="feld zahl" id="kammerton" inputmode="decimal"><span class="einheit">Hz (a¹, Notennamen)</span></div>
+        <div class="reihe"><label for="blende">Einblenden</label><input class="feld zahl" id="blende" inputmode="numeric"><span class="einheit">ms bei Start/Stopp</span></div>
+        <div class="reihe"><button class="schalter" id="normSchalter"></button><span class="text">Übersteuerung verhindern</span></div>
+        <div class="reihe"><button class="schalter" id="wachSchalter"></button><span class="text">Bildschirm anlassen, solange ein Ton läuft</span></div>
+        <div class="hinweis" id="rateInfo">Vorsicht mit Kopfhörern: lieber leise anfangen. Frequenz als Zahl oder Note (A4, C#5, H3; B = B♭).</div>
+      </div>
+    </details>
+  </div>
+</main>
+
+<script src="synth.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
